@@ -25,7 +25,7 @@ spec:
           protocol: TCP
         env:
         - name: BASE_URL
-          value: "https://mykid.example.com"
+          value: "https://mykid.mcp.fn.flaatten.org"
         - name: MCP_AUTH_TOKEN
           valueFrom:
             secretKeyRef:
