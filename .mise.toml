@@ -1,0 +1,134 @@
+[env]
+APP_NAME = "mykid"
+NAMESPACE = "mcp"
+REGISTRY_URL = "registry.example.com"
+
+# ================================
+# BUILD TASKS
+# ================================
+
+[tasks.build]
+description = "Build binaries and Docker image"
+run = """
+  mkdir -p binaries
+  echo "Building linux/amd64..."
+  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -a -installsuffix cgo -ldflags="-w -s" -o binaries/${APP_NAME}-linux-amd64 main.go
+  echo "Building linux/arm64..."
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -a -installsuffix cgo -ldflags="-w -s" -o binaries/${APP_NAME}-linux-arm64 main.go
+  echo "Binaries built:"
+  ls -lh binaries/${APP_NAME}-*
+
+  BUILD_TAG=$(date +%s)
+  IMAGE="${REGISTRY_URL}/${APP_NAME}"
+  docker buildx build --platform linux/amd64,linux/arm64 -t ${IMAGE}:${BUILD_TAG} -t ${IMAGE}:latest --push .
+  echo "${BUILD_TAG}" > .build-tag
+  echo "Image pushed: ${IMAGE}:${BUILD_TAG}"
+"""
+
+# ================================
+# DEPLOYMENT TASKS
+# ================================
+
+[tasks.deploy]
+description = "Deploy to Knative"
+raw = true
+run = """
+  kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -f config/networkpolicy.yaml
+
+  BUILD_TAG=$(cat .build-tag)
+  IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
+  sed "s|image:.*${APP_NAME}.*|image: ${IMAGE_REF}|g" config/knative-service.yaml | kubectl apply -n ${NAMESPACE} -f -
+  echo "Deployed ${APP_NAME} with image ${IMAGE_REF}"
+  kubectl wait --for=condition=Ready ksvc/${APP_NAME} -n ${NAMESPACE} --timeout=300s
+  kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}'
+  echo ""
+"""
+
+[tasks.full-deploy]
+description = "Build, push, and deploy to Knative"
+depends = ["build"]
+raw = true
+run = """
+  kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -f config/networkpolicy.yaml
+
+  BUILD_TAG=$(cat .build-tag)
+  IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
+  sed "s|image:.*${APP_NAME}.*|image: ${IMAGE_REF}|g" config/knative-service.yaml | kubectl apply -n ${NAMESPACE} -f -
+  echo "Deployed ${APP_NAME} with image ${IMAGE_REF}"
+  kubectl wait --for=condition=Ready ksvc/${APP_NAME} -n ${NAMESPACE} --timeout=300s
+  kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}'
+  echo ""
+"""
+
+[tasks.redeploy]
+description = "Rebuild, push, and force redeploy"
+depends = ["build"]
+raw = true
+run = """
+  kubectl delete ksvc ${APP_NAME} -n ${NAMESPACE} --ignore-not-found=true
+  sleep 2
+
+  BUILD_TAG=$(cat .build-tag)
+  IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
+  sed "s|image:.*${APP_NAME}.*|image: ${IMAGE_REF}|g" config/knative-service.yaml | kubectl apply -n ${NAMESPACE} -f -
+  echo "Redeployed ${APP_NAME} with image ${IMAGE_REF}"
+  kubectl wait --for=condition=Ready ksvc/${APP_NAME} -n ${NAMESPACE} --timeout=300s
+  kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}'
+  echo ""
+"""
+
+# ================================
+# MANAGEMENT TASKS
+# ================================
+
+[tasks.logs]
+description = "Show service logs"
+run = "kubectl logs -l serving.knative.dev/service=${APP_NAME} -n ${NAMESPACE} --tail=50 --prefix=true"
+
+[tasks.status]
+description = "Show service status"
+run = """
+  kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} 2>/dev/null || echo "Service not found"
+  echo ""
+  kubectl get pods -l serving.knative.dev/service=${APP_NAME} -n ${NAMESPACE} 2>/dev/null || echo "No pods"
+"""
+
+[tasks.url]
+description = "Show service URL"
+run = "kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}' && echo ''"
+
+[tasks.test]
+description = "Test the deployed service (health check)"
+run = """
+  URL=$(kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}')
+  curl -sf "${URL}/health" && echo " OK" || echo "FAILED"
+"""
+
+[tasks."test:unit"]
+description = "Run unit tests"
+run = "go test -v ./..."
+
+[tasks."test:mcp"]
+description = "Run comprehensive MCP protocol tests (fetches auth token from K8s)"
+raw = true
+run = """
+export MCP_AUTH_TOKEN=$(kubectl get secret mcp-auth-token -n mcp -o jsonpath='{.data.token}' | base64 -d)
+./scripts/test-mcp.sh
+"""
+
+[tasks."test:fetch"]
+description = "Fetch fresh testdata from mykid.no (requires MYKID_PHONE, MYKID_PASSWORD)"
+run = "go test -run TestFetchTestdata -v -count=1"
+
+[tasks.delete]
+description = "Delete service"
+run = "kubectl delete ksvc ${APP_NAME} -n ${NAMESPACE} --ignore-not-found=true"
+
+[tasks.clean]
+description = "Clean build artifacts"
+run = """
+  rm -rf binaries/ 2>/dev/null || true
+  rm -f .build-tag 2>/dev/null || true
+"""

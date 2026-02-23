@@ -1,0 +1,7 @@
+# Build artifacts
+binaries/
+mykid
+.build-tag
+
+# Test data contains PII (fetched from live mykid.no)
+testdata/
