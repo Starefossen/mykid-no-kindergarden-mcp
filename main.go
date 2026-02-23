@@ -1136,7 +1136,7 @@ func formatKindergarten(info *KindergartenInfo) string {
 // --- Tool Handlers ---
 
 func getStringArg(req mcp.CallToolRequest, key string) (string, bool) {
-	v, ok := req.Params.Arguments[key]
+	v, ok := req.GetArguments()[key]
 	if !ok {
 		return "", false
 	}

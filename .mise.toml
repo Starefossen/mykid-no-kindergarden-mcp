@@ -1,7 +1,7 @@
 [env]
 APP_NAME = "mykid"
 NAMESPACE = "mcp"
-REGISTRY_URL = "registry.example.com"
+REGISTRY_URL = "registry.intern.flaatten.org:5000"
 
 # ================================
 # BUILD TASKS
