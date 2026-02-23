@@ -209,7 +209,7 @@ func (s *MykidServer) login() error {
 		"p":           {s.password},
 	}
 
-	req, err := http.NewRequest("POST", s.mykidURL+"/forside/forside/login", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(context.Background(), "POST", s.mykidURL+"/forside/forside/login", strings.NewReader(form.Encode()))
 	if err != nil {
 		return fmt.Errorf("creating login request: %w", err)
 	}
@@ -259,7 +259,7 @@ func (s *MykidServer) login() error {
 }
 
 func (s *MykidServer) fetchLoginCSRF() (string, error) {
-	req, err := http.NewRequest("GET", s.mykidURL+"/nb/logg_inn", nil)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", s.mykidURL+"/nb/logg_inn", nil)
 	if err != nil {
 		return "", err
 	}
@@ -308,7 +308,7 @@ func (s *MykidServer) fetchLoginCSRF() (string, error) {
 }
 
 func (s *MykidServer) fetchCSRF() error {
-	req, err := http.NewRequest("GET", s.mykidURL+"/foreldre", nil)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", s.mykidURL+"/foreldre", nil)
 	if err != nil {
 		return err
 	}
@@ -358,7 +358,7 @@ func (s *MykidServer) checkSession() bool {
 	}
 
 	form := url.Values{"_csrf_token": {s.csrfToken}}
-	req, err := http.NewRequest("POST", s.mykidURL+"/_ajax/infobus/get_topics", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(context.Background(), "POST", s.mykidURL+"/_ajax/infobus/get_topics", strings.NewReader(form.Encode()))
 	if err != nil {
 		return false
 	}
@@ -421,7 +421,7 @@ func (s *MykidServer) doPost(path string, form url.Values) ([]byte, error) {
 		form = url.Values{}
 	}
 	form.Set("_csrf_token", s.csrfToken)
-	req, err := http.NewRequest("POST", s.mykidURL+path, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(context.Background(), "POST", s.mykidURL+path, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +446,7 @@ func (s *MykidServer) doGet(path string) ([]byte, error) {
 		return nil, fmt.Errorf("session: %w", err)
 	}
 
-	req, err := http.NewRequest("GET", s.mykidURL+path, nil)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", s.mykidURL+path, nil)
 	if err != nil {
 		return nil, err
 	}
