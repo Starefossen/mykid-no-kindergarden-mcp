@@ -46,6 +46,8 @@ spec:
             secretKeyRef:
               name: mykid-credentials
               key: session_cookie
+        - name: KIDS_CONFIG
+          value: '[{"name":"Emma","group":"Blå"}]'
         resources:
           requests:
             memory: "16Mi"
