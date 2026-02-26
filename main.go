@@ -139,11 +139,17 @@ func (t *uaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.rt.RoundTrip(req)
 }
 
+type KidConfig struct {
+	Name  string `json:"name"`
+	Group string `json:"group"`
+}
+
 type MykidServer struct {
 	httpClient    *http.Client
 	mykidURL      string
 	phone         string
 	password      string
+	childGroups   map[string]string
 
 	mu            sync.Mutex
 	sessionCookie string
@@ -170,6 +176,17 @@ func NewMykidServer() (*MykidServer, error) {
 	}
 
 	jar, _ := cookiejar.New(nil)
+	childGroups := make(map[string]string)
+	if kc := os.Getenv("KIDS_CONFIG"); kc != "" {
+		var kids []KidConfig
+		if err := json.Unmarshal([]byte(kc), &kids); err != nil {
+			return nil, fmt.Errorf("invalid KIDS_CONFIG: %v", err)
+		}
+		for _, k := range kids {
+			childGroups[strings.ToLower(k.Name)] = k.Group
+		}
+	}
+
 	s := &MykidServer{
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
@@ -182,6 +199,7 @@ func NewMykidServer() (*MykidServer, error) {
 		mykidURL:      mykidURL,
 		phone:         phone,
 		password:      password,
+		childGroups:   childGroups,
 		sessionCookie: os.Getenv("MYKID_SESSION_COOKIE"),
 		cache:         make(map[string]*responseCache),
 	}
@@ -1148,6 +1166,14 @@ func (s *MykidServer) handleWeekPlan(ctx context.Context, req mcp.CallToolReques
 	week, _ := getStringArg(req, "week")
 	group, _ := getStringArg(req, "group")
 
+	if child, ok := getStringArg(req, "child"); ok {
+		if g, found := s.childGroups[strings.ToLower(child)]; found {
+			group = g
+		} else {
+			return mcp.NewToolResultError(fmt.Sprintf("Ukjent barn: %q. Konfigurer KIDS_CONFIG.", child)), nil
+		}
+	}
+
 	path := "/_ajax/calendar/fetch_calendar_week"
 	if week == "next" {
 		path = "/_ajax/calendar/fetch_calendar_next_week"
@@ -1492,13 +1518,16 @@ func main() {
 	)
 
 	s.AddTool(mcp.NewTool("get_week_plan",
-		mcp.WithDescription("Hent ukeplanen fra barnehagen. Viser aktiviteter, måltider og turer for hver dag. Inkluderer oppmøtetider og fraværsmarkering. Bruk group-parameter for å filtrere på barnegruppe (f.eks. 'Blå' eller 'Gul')."),
+		mcp.WithDescription("Hent ukeplanen fra barnehagen. Viser aktiviteter, måltider og turer for hver dag. Inkluderer oppmøtetider og fraværsmarkering. Bruk child-parameter for å filtrere på barn."),
 		mcp.WithString("week",
 			mcp.Description("'current' (standard) eller 'next' for neste uke"),
 			mcp.Enum("current", "next"),
 		),
+		mcp.WithString("child",
+			mcp.Description("Barnets fornavn (f.eks. 'Emma'). Slår opp barnegruppe automatisk via KIDS_CONFIG."),
+		),
 		mcp.WithString("group",
-			mcp.Description("Filtrer på barnegruppe innad i avdelingen (f.eks. 'Blå' eller 'Gul'). Fjerner aktiviteter som tilhører andre grupper."),
+			mcp.Description("Filtrer på barnegruppe direkte (f.eks. 'Blå'). Bruk child i stedet når mulig."),
 		),
 	), ms.handleWeekPlan)
 
