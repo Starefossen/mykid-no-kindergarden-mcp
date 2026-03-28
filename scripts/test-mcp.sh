@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${1:-http://localhost:8080}"
+BASE_URL="${1:-https://mykid.mcp.fn.flaatten.org}"
 AUTH_TOKEN="${MCP_AUTH_TOKEN:-}"
 SSE_OUTPUT=$(mktemp)
+SSE_PID=""
 trap 'kill $SSE_PID 2>/dev/null; rm -f "$SSE_OUTPUT"' EXIT
 
 AUTH_HEADER=()
