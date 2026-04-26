@@ -64,12 +64,12 @@ spec:
             - port: "443"
               protocol: TCP
 
-    # Allow access to docling PDF parsing service
+    # Allow access to docling PDF parsing service (via Kourier gateway)
     - toEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: docling
-            serving.knative.dev/service: docling
+            io.kubernetes.pod.namespace: kourier-system
+            app: 3scale-kourier-gateway
       toPorts:
         - ports:
-            - port: "5001"
+            - port: "8081"
               protocol: TCP
