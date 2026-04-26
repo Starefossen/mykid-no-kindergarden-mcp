@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -569,10 +570,11 @@ func TestParseNewsletterAttachments_NoAttachments(t *testing.T) {
 }
 
 func TestExtractPDFText(t *testing.T) {
-	// Test with invalid data — should return error
-	_, err := extractPDFText([]byte("not a pdf"))
+	// Test that convertPDFToText requires DOCLING_URL
+	s := &MykidServer{}
+	_, err := s.convertPDFToText(context.Background(), []byte("not a pdf"), "test.pdf")
 	if err == nil {
-		t.Error("expected error for invalid PDF data")
+		t.Error("expected error when DOCLING_URL not configured")
 	}
 }
 

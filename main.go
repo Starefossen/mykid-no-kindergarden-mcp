@@ -19,10 +19,11 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/ledongthuc/pdf"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"golang.org/x/net/html"
+
+	"github.com/starefossen/home/libs/docling"
 )
 
 const (
@@ -146,6 +147,7 @@ type KidConfig struct {
 
 type MykidServer struct {
 	httpClient    *http.Client
+	docling       *docling.Client
 	mykidURL      string
 	phone         string
 	password      string
@@ -202,6 +204,10 @@ func NewMykidServer() (*MykidServer, error) {
 		childGroups:   childGroups,
 		sessionCookie: os.Getenv("MYKID_SESSION_COOKIE"),
 		cache:         make(map[string]*responseCache),
+	}
+
+	if doclingURL := os.Getenv("DOCLING_URL"); doclingURL != "" {
+		s.docling = docling.New(doclingURL)
 	}
 
 	if s.sessionCookie != "" {
@@ -733,29 +739,11 @@ func (s *MykidServer) downloadPDF(ctx context.Context, path string) ([]byte, err
 	return io.ReadAll(resp.Body)
 }
 
-func extractPDFText(data []byte) (string, error) {
-	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return "", fmt.Errorf("failed to parse PDF: %w", err)
+func (s *MykidServer) convertPDFToText(ctx context.Context, data []byte, filename string) (string, error) {
+	if s.docling != nil {
+		return s.docling.ConvertPDFToText(ctx, data, filename)
 	}
-
-	var sb strings.Builder
-	for i := 1; i <= reader.NumPage(); i++ {
-		page := reader.Page(i)
-		if page.V.IsNull() {
-			continue
-		}
-		text, err := page.GetPlainText(nil)
-		if err != nil {
-			continue
-		}
-		if i > 1 {
-			sb.WriteString("\n\n--- Side " + strconv.Itoa(i) + " ---\n\n")
-		}
-		sb.WriteString(text)
-	}
-
-	return sb.String(), nil
+	return "", fmt.Errorf("DOCLING_URL not configured")
 }
 
 // --- Calendar Parser ---
@@ -1321,7 +1309,7 @@ func (s *MykidServer) handleNewsletter(ctx context.Context, req mcp.CallToolRequ
 			sb.WriteString(fmt.Sprintf("\n\n[Vedlegg: %s — kunne ikke lastes ned]\n", att.Name))
 			continue
 		}
-		pdfText, err := extractPDFText(pdfData)
+		pdfText, err := s.convertPDFToText(ctx, pdfData, att.Name)
 		if err != nil {
 			log.Printf("Failed to parse PDF %q: %v", att.Name, err)
 			sb.WriteString(fmt.Sprintf("\n\n[Vedlegg: %s — kunne ikke leses]\n", att.Name))

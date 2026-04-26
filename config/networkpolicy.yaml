@@ -63,3 +63,13 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+
+    # Allow access to docling PDF parsing service
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: docling
+            serving.knative.dev/service: docling
+      toPorts:
+        - ports:
+            - port: "5001"
+              protocol: TCP

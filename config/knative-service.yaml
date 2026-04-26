@@ -48,6 +48,8 @@ spec:
               key: session_cookie
         - name: KIDS_CONFIG
           value: '[{"name":"Emma","group":"Blå"}]'
+        - name: DOCLING_URL
+          value: "http://docling.docling.svc.cluster.local"
         resources:
           requests:
             memory: "16Mi"
