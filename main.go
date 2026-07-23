@@ -1570,6 +1570,8 @@ func main() {
 			w.Write([]byte("ok"))
 			return
 		}
+		// Bypass DNS rebinding check in mcp-go v0.56.0.
+		r.Host = "localhost"
 		sseServer.ServeHTTP(w, r)
 	})
 
