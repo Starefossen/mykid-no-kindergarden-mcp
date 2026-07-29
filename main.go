@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	defaultPort    = "8080"
+	defaultPort     = "8080"
 	defaultMykidURL = "https://mykid.no"
 	browserUA       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
 
@@ -42,8 +42,8 @@ const (
 )
 
 var (
-	oslo     *time.Location
-	timeRe   = regexp.MustCompile(`^(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s+(.+)$`)
+	oslo      *time.Location
+	timeRe    = regexp.MustCompile(`^(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s+(.+)$`)
 	msgDateRe = regexp.MustCompile(`^(SMS|Epost):\s+\w+\s+(\d{1,2})\.\s+(\w+)\s+(\d{4}),\s+(\d{2}:\d{2})`)
 )
 
@@ -146,12 +146,12 @@ type KidConfig struct {
 }
 
 type MykidServer struct {
-	httpClient    *http.Client
-	docling       *docling.Client
-	mykidURL      string
-	phone         string
-	password      string
-	childGroups   map[string]string
+	httpClient  *http.Client
+	docling     *docling.Client
+	mykidURL    string
+	phone       string
+	password    string
+	childGroups map[string]string
 
 	mu            sync.Mutex
 	sessionCookie string
@@ -191,8 +191,8 @@ func NewMykidServer() (*MykidServer, error) {
 
 	s := &MykidServer{
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-			Jar:     jar,
+			Timeout:   30 * time.Second,
+			Jar:       jar,
 			Transport: &uaTransport{ua: browserUA, rt: http.DefaultTransport},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse

@@ -16,8 +16,9 @@ import (
 // This test is skipped unless MYKID_PHONE and MYKID_PASSWORD are set.
 //
 // Usage:
-//   MYKID_PHONE=... MYKID_PASSWORD=... go test -run TestFetchTestdata -v
-//   mise run test:fetch    # (with env vars set)
+//
+//	MYKID_PHONE=... MYKID_PASSWORD=... go test -run TestFetchTestdata -v
+//	mise run test:fetch    # (with env vars set)
 func TestFetchTestdata(t *testing.T) {
 	if os.Getenv("MYKID_PHONE") == "" || os.Getenv("MYKID_PASSWORD") == "" {
 		t.Skip("MYKID_PHONE/MYKID_PASSWORD not set, skipping live fetch")

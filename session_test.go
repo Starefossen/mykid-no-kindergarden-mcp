@@ -18,11 +18,11 @@ import (
 // - All AJAX endpoints use POST (mykid.no rejects GET with CSRF error)
 func TestLoginAndSessionFlow(t *testing.T) {
 	const (
-		loginCSRF  = "login-csrf-abc123"
-		appCSRF    = "app-csrf-xyz789"
-		sessionID  = "mock-session-42"
-		testPhone  = "12345678"
-		testPass   = "testpass"
+		loginCSRF = "login-csrf-abc123"
+		appCSRF   = "app-csrf-xyz789"
+		sessionID = "mock-session-42"
+		testPhone = "12345678"
+		testPass  = "testpass"
 	)
 
 	mux := http.NewServeMux()
