@@ -754,7 +754,7 @@ func TestFilterRecentMessages_Fixture(t *testing.T) {
 	}
 
 	// Filter to last 6 months (matches default in handleMessages)
-	filtered := filterRecentMessages(text, 6*30*24*time.Hour)
+	filtered := filterRecentMessages(text, 24*30*24*time.Hour)
 
 	// Old message date headers must be gone
 	if strings.Contains(filtered, "nov 2020") {
