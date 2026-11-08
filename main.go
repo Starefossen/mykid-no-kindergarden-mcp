@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -53,6 +54,14 @@ func init() {
 	if err != nil {
 		oslo = time.FixedZone("CET", 3600)
 	}
+}
+
+// requireAuth fails closed: the server must not run without a token.
+func requireAuth(token string, next http.Handler) (http.Handler, error) {
+	if token == "" {
+		return nil, errors.New("MCP_AUTH_TOKEN is not set; refusing to start without auth")
+	}
+	return authMiddleware(token, next), nil
 }
 
 func authMiddleware(token string, next http.Handler) http.Handler {
@@ -1575,10 +1584,9 @@ func main() {
 		sseServer.ServeHTTP(w, r)
 	})
 
-	authToken := os.Getenv("MCP_AUTH_TOKEN")
-	var finalHandler http.Handler = handler
-	if authToken != "" {
-		finalHandler = authMiddleware(authToken, handler)
+	finalHandler, err := requireAuth(os.Getenv("MCP_AUTH_TOKEN"), handler)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	port := defaultPort
@@ -1586,11 +1594,7 @@ func main() {
 		port = p
 	}
 
-	if authToken != "" {
-		log.Printf("mykid MCP server starting on :%s (auth enabled)", port)
-	} else {
-		log.Printf("mykid MCP server starting on :%s (NO AUTH — set MCP_AUTH_TOKEN)", port)
-	}
+	log.Printf("mykid MCP server starting on :%s (auth enabled)", port)
 
 	httpServer := &http.Server{
 		Addr:         ":" + port,

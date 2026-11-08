@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -788,5 +789,11 @@ func TestFilterRecentMessages_AllMonths(t *testing.T) {
 		if _, ok := norwegianMonths[name]; !ok {
 			t.Errorf("missing Norwegian month mapping: %q", name)
 		}
+	}
+}
+
+func TestRequireAuthRefusesEmptyToken(t *testing.T) {
+	if _, err := requireAuth("", http.NotFoundHandler()); err == nil {
+		t.Fatal("expected error for empty MCP_AUTH_TOKEN")
 	}
 }
