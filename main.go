@@ -445,7 +445,7 @@ func (s *MykidServer) alert(msg string) {
 	}
 	s.lastAlert = time.Now()
 	go func() {
-		req, err := http.NewRequest("POST", "https://ntfy.sh/"+s.ntfyTopic, strings.NewReader(msg))
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://ntfy.sh/"+s.ntfyTopic, strings.NewReader(msg))
 		if err != nil {
 			return
 		}
