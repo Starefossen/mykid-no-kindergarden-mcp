@@ -8,7 +8,7 @@ spec:
     metadata:
       annotations:
         autoscaling.knative.dev/minScale: "0"
-        autoscaling.knative.dev/maxScale: "2"
+        autoscaling.knative.dev/maxScale: "1"
         autoscaling.knative.dev/target: "5"
         autoscaling.knative.dev/metric: "concurrency"
         autoscaling.knative.dev/window: "60s"
@@ -46,10 +46,16 @@ spec:
             secretKeyRef:
               name: mykid-credentials
               key: session_cookie
+        - name: NTFY_TOPIC
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-token
+              key: drift_topic
+              optional: true
         - name: KIDS_CONFIG
           value: '[{"name":"Emma","group":"Blå"}]'
         - name: DOCLING_URL
-          value: "http://docling.docling.svc.cluster.local"
+          value: "https://docling.docling.fn.flaatten.org"
         resources:
           requests:
             memory: "16Mi"
@@ -83,3 +89,4 @@ spec:
             drop:
             - ALL
       serviceAccountName: default
+      automountServiceAccountToken: false

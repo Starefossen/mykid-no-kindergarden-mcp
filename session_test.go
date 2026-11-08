@@ -13,7 +13,6 @@ import (
 // mykid.no server. It ensures:
 // - Cookie jar propagates PHP session from login page to POST
 // - MYKIDUID cookie is sent for all paths (not just /forside/*)
-// - checkSession returns true after login (POST with CSRF)
 // - doPost includes _csrf_token in form body
 // - All AJAX endpoints use POST (mykid.no rejects GET with CSRF error)
 func TestLoginAndSessionFlow(t *testing.T) {
@@ -157,11 +156,6 @@ func TestLoginAndSessionFlow(t *testing.T) {
 		t.Errorf("csrfToken = %q, want %q", ms.csrfToken, appCSRF)
 	}
 
-	// checkSession must return true — proves POST+CSRF+MYKIDUID works for /_ajax/*
-	if !ms.checkSession() {
-		t.Fatal("checkSession returned false after login — POST with CSRF not working")
-	}
-
 	// doPost calendar: proves all AJAX endpoints work via POST
 	data, err := ms.doPost("/_ajax/calendar/fetch_calendar_week", nil)
 	if err != nil {
@@ -181,7 +175,7 @@ func TestLoginAndSessionFlow(t *testing.T) {
 	}
 }
 
-// TestSessionReuse validates that checkSession prevents unnecessary re-login.
+// TestSessionReuse validates that a live session prevents unnecessary re-login.
 func TestSessionReuse(t *testing.T) {
 	loginCount := 0
 
@@ -244,49 +238,7 @@ func TestSessionReuse(t *testing.T) {
 		t.Fatalf("second doPost: %v", err)
 	}
 	if loginCount != 1 {
-		t.Errorf("expected 1 login (session reuse), got %d — checkSession failing to detect valid session", loginCount)
-	}
-}
-
-// TestPreloadedSessionCookie validates that MYKID_SESSION_COOKIE env var
-// is loaded into the jar with root path.
-func TestPreloadedSessionCookie(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/_ajax/infobus/get_topics", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			w.WriteHeader(403)
-			return
-		}
-		c, err := r.Cookie("MYKIDUID")
-		if err != nil || c.Value != "preloaded-sess" {
-			w.WriteHeader(403)
-			return
-		}
-		w.Write([]byte("[]"))
-	})
-	mux.HandleFunc("/foreldre", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`<meta name="_csrf_token" content="csrf123">`))
-	})
-
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	t.Setenv("MYKID_URL", ts.URL)
-	t.Setenv("MYKID_PHONE", "12345678")
-	t.Setenv("MYKID_PASSWORD", "pass")
-	t.Setenv("MYKID_SESSION_COOKIE", "preloaded-sess")
-
-	ms, err := NewMykidServer()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Need CSRF for checkSession (it sends POST with _csrf_token)
-	ms.csrfToken = "csrf123"
-
-	// checkSession should work with preloaded cookie
-	if !ms.checkSession() {
-		t.Error("checkSession failed with preloaded session cookie — jar not initialized from MYKID_SESSION_COOKIE")
+		t.Errorf("expected 1 login (session reuse), got %d", loginCount)
 	}
 }
 

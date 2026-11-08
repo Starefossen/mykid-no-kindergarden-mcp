@@ -165,6 +165,9 @@ type MykidServer struct {
 	mu            sync.Mutex
 	sessionCookie string
 	csrfToken     string
+	loginFailedAt time.Time
+	ntfyTopic     string
+	lastAlert     time.Time
 
 	cacheMu sync.RWMutex
 	cache   map[string]*responseCache
@@ -212,6 +215,7 @@ func NewMykidServer() (*MykidServer, error) {
 		password:      password,
 		childGroups:   childGroups,
 		sessionCookie: os.Getenv("MYKID_SESSION_COOKIE"),
+		ntfyTopic:     strings.TrimSpace(os.Getenv("NTFY_TOPIC")),
 		cache:         make(map[string]*responseCache),
 	}
 
@@ -265,7 +269,7 @@ func (s *MykidServer) login() error {
 		Message string `json:"message"`
 	}
 	if err := json.Unmarshal(body, &loginResp); err != nil {
-		return fmt.Errorf("parsing login response: %w (body: %s)", err, string(body))
+		return fmt.Errorf("parsing login response (status %d): %w", resp.StatusCode, err)
 	}
 	if loginResp.Status != "ok" {
 		return fmt.Errorf("login failed: %s", loginResp.Message)
@@ -385,41 +389,75 @@ func (s *MykidServer) fetchCSRF() error {
 	return nil
 }
 
-func (s *MykidServer) checkSession() bool {
-	if s.sessionCookie == "" || s.csrfToken == "" {
-		return false
-	}
+const loginBackoff = 15 * time.Minute
 
-	form := url.Values{"_csrf_token": {s.csrfToken}}
-	req, err := http.NewRequestWithContext(context.Background(), "POST", s.mykidURL+"/_ajax/infobus/get_topics", strings.NewReader(form.Encode()))
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+type loginError struct{ wait time.Duration }
 
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-
-	return resp.StatusCode == http.StatusOK
+func (e loginError) Error() string {
+	return fmt.Sprintf("Innlogging mot MyKid feilet (prøver igjen om %d min)", int(e.wait.Round(time.Minute)/time.Minute))
 }
 
+// ensureSession reuses the seeded or current MYKIDUID cookie and logs in only
+// when it is missing or rejected. After a failed login no upstream calls are
+// made for loginBackoff, so a wrong password cannot lock the account.
 func (s *MykidServer) ensureSession() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.checkSession() {
-		if s.csrfToken == "" {
-			return s.fetchCSRF()
-		}
+	if s.csrfToken != "" {
 		return nil
 	}
+	if wait := loginBackoff - time.Since(s.loginFailedAt); !s.loginFailedAt.IsZero() && wait > 0 {
+		return loginError{wait}
+	}
+	if s.sessionCookie != "" {
+		if err := s.fetchCSRF(); err == nil {
+			return nil
+		}
+		log.Printf("Saved session rejected, logging in")
+		s.sessionCookie = ""
+	}
+	if err := s.login(); err != nil {
+		log.Printf("MyKid login failed: %v", err)
+		s.csrfToken = ""
+		s.loginFailedAt = time.Now()
+		s.alert("Innlogging mot MyKid feilet. Sjekk passordet i Secret mykid-credentials (se apps/mykid/README.md). Nytt forsøk om 15 min.")
+		return loginError{loginBackoff}
+	}
+	s.loginFailedAt = time.Time{}
+	return nil
+}
 
-	log.Printf("Session expired or invalid, logging in...")
-	return s.login()
+// invalidate drops the session if token is still current, so the next call logs in again.
+func (s *MykidServer) invalidate(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.csrfToken == token {
+		s.csrfToken = ""
+		s.sessionCookie = ""
+	}
+}
+
+// alert posts to the ntfy drift topic at most once a day. Never include credentials.
+func (s *MykidServer) alert(msg string) {
+	if s.ntfyTopic == "" || time.Since(s.lastAlert) < 24*time.Hour {
+		return
+	}
+	s.lastAlert = time.Now()
+	go func() {
+		req, err := http.NewRequest("POST", "https://ntfy.sh/"+s.ntfyTopic, strings.NewReader(msg))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Title", "MyKid-innlogging")
+		req.Header.Set("Tags", "warning")
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			log.Printf("ntfy: %v", err)
+			return
+		}
+		resp.Body.Close()
+	}()
 }
 
 func (s *MykidServer) getCachedResponse(key string) ([]byte, bool) {
@@ -446,55 +484,61 @@ func (s *MykidServer) setCacheResponse(key string, data []byte, ttl time.Duratio
 // --- HTTP Helpers ---
 
 func (s *MykidServer) doPost(path string, form url.Values) ([]byte, error) {
-	if err := s.ensureSession(); err != nil {
-		return nil, fmt.Errorf("session: %w", err)
-	}
-
 	if form == nil {
 		form = url.Values{}
 	}
-	form.Set("_csrf_token", s.csrfToken)
-	req, err := http.NewRequestWithContext(context.Background(), "POST", s.mykidURL+path, strings.NewReader(form.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned %d", path, resp.StatusCode)
-	}
-
-	return io.ReadAll(resp.Body)
+	return s.do(context.Background(), "POST", path, form)
 }
 
 func (s *MykidServer) doGet(path string) ([]byte, error) {
-	if err := s.ensureSession(); err != nil {
-		return nil, fmt.Errorf("session: %w", err)
-	}
+	return s.do(context.Background(), "GET", path, nil)
+}
 
-	req, err := http.NewRequestWithContext(context.Background(), "GET", s.mykidURL+path, nil)
-	if err != nil {
-		return nil, err
-	}
+// do sends one request and, if MyKid answers with a redirect to login or 401,
+// logs in once and retries.
+func (s *MykidServer) do(ctx context.Context, method, path string, form url.Values) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		if err := s.ensureSession(); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		token := s.csrfToken
+		s.mu.Unlock()
 
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
+		var body io.Reader
+		if form != nil {
+			form.Set("_csrf_token", token)
+			body = strings.NewReader(form.Encode())
+		}
+		req, err := http.NewRequestWithContext(ctx, method, s.mykidURL+path, body)
+		if err != nil {
+			return nil, err
+		}
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned %d", path, resp.StatusCode)
-	}
+		resp, err := s.httpClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
 
-	return io.ReadAll(resp.Body)
+		switch {
+		case resp.StatusCode == http.StatusOK:
+			return data, nil
+		case (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusFound) && attempt == 0:
+			log.Printf("%s: session expired (%d), re-login", path, resp.StatusCode)
+			s.invalidate(token)
+		default:
+			return nil, fmt.Errorf("MyKid svarte %d på %s", resp.StatusCode, path)
+		}
+	}
 }
 
 // --- HTML Helpers ---
@@ -725,27 +769,7 @@ func parseNewsletterAttachments(data []byte) []Attachment {
 }
 
 func (s *MykidServer) downloadPDF(ctx context.Context, path string) ([]byte, error) {
-	if err := s.ensureSession(); err != nil {
-		return nil, fmt.Errorf("session: %w", err)
-	}
-
-	u := s.mykidURL + path
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("PDF download returned status %d", resp.StatusCode)
-	}
-
-	return io.ReadAll(resp.Body)
+	return s.do(ctx, "GET", path, nil)
 }
 
 func (s *MykidServer) convertPDFToText(ctx context.Context, data []byte, filename string) (string, error) {

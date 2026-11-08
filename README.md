@@ -48,7 +48,9 @@ LLM Agent → MCP Client → mykid (MCP/SSE) → mykid.no (HTML scraping)
 
 - **mykid**: MCP server (Go, deployable to Knative with scale-to-zero)
 - Authenticates with mykid.no via phone + password login
-- Sessions last ~60 days; re-authenticates automatically on expiry
+- Reuses the `MYKIDUID` session (seeded from `MYKID_SESSION_COOKIE`, otherwise from the last login in the running pod). Pods scale to zero, so a cold start without a valid seed means one fresh login. Session lifetime upstream is not documented; plan for days, not months.
+- A redirect to login or a 401 triggers one re-login and one retry
+- After a failed login there are no upstream calls for 15 minutes; tools answer "Innlogging mot MyKid feilet (prøver igjen om N min)" and an ntfy alert goes out (at most once a day per pod)
 - All data is HTML — parsed with `golang.org/x/net/html`
 
 ## Authentication
@@ -65,6 +67,8 @@ Bearer token authentication matching the other MCP servers. When `MCP_AUTH_TOKEN
 | `MYKID_URL`            | Base URL override (default: `https://mykid.no`)   |
 | `MCP_AUTH_TOKEN`       | Bearer token for MCP auth (empty = auth disabled) |
 | `BASE_URL`             | MCP SSE base URL                                  |
+| `NTFY_TOPIC`           | ntfy drift topic for login-failure alerts (opt.)  |
+| `DOCLING_URL`          | Docling PDF service (LAN hostname, via Kourier)   |
 
 ## Deploy
 
@@ -78,9 +82,25 @@ kubectl create secret generic mykid-credentials \
   --from-literal=password='PASSWORD' \
   --from-literal=session_cookie=''
 
+# ntfy alert topic, shared with vigilo (one-time)
+(cd ../vigilo && mise run ntfy-secret)
+
 # Build and deploy
 mise run full-deploy
 ```
+
+### Password change, 2FA and recovery
+
+Missing `MYKID_PHONE` or `MYKID_PASSWORD` stops the server at startup.
+
+- **Password changed:** update the secret, then roll a new revision so the pod reads it:
+  ```bash
+  kubectl -n mcp patch secret mykid-credentials --type merge -p '{"stringData":{"password":"NEW","session_cookie":""}}'
+  kubectl -n mcp patch ksvc mykid --type merge -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"restarted\":\"$(date +%s)\"}}}}}"
+  ```
+  A pod in login backoff retries after 15 minutes; the new revision starts without backoff.
+- **Stale `session_cookie`:** harmless. The server tries it once with a GET, then logs in normally. Set it to `''` to skip that step.
+- **2FA:** mykid.no has no 2FA on this login today. If it is turned on, login will fail and the alert fires; this server cannot answer a second factor, so turn 2FA off for the account or seed a browser session in `session_cookie` (value of the `MYKIDUID` cookie) and restart.
 
 ### Local
 
