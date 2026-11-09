@@ -36,6 +36,7 @@ raw = true
 run = """
   kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -f config/networkpolicy.yaml
+  kubectl apply -f config/mykid-jwks.yaml
 
   BUILD_TAG=$(cat .build-tag)
   IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
@@ -53,6 +54,7 @@ raw = true
 run = """
   kubectl create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -f config/networkpolicy.yaml
+  kubectl apply -f config/mykid-jwks.yaml
 
   BUILD_TAG=$(cat .build-tag)
   IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
