@@ -3,10 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"github.com/starefossen/mcpauth"
 	"io"
 	"log"
 	"net/http"
@@ -56,29 +55,17 @@ func init() {
 	}
 }
 
-// requireAuth fails closed: the server must not run without a token.
-func requireAuth(token string, next http.Handler) (http.Handler, error) {
-	if token == "" {
-		return nil, errors.New("MCP_AUTH_TOKEN is not set; refusing to start without auth")
-	}
-	return authMiddleware(token, next), nil
-}
-
-func authMiddleware(token string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/health" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		auth := r.Header.Get("Authorization")
-		if !strings.HasPrefix(auth, "Bearer ") ||
-			subtle.ConstantTimeCompare([]byte(auth[7:]), []byte(token)) != 1 {
-			log.Printf("Unauthorized request to %s from %s", r.URL.Path, r.RemoteAddr)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
+func newHandler(auth *mcpauth.Auth, sseServer http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
 	})
+	mux.Handle("/", auth.Require("read", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Bypass DNS rebinding check in mcp-go v0.56.0.
+		r.Host = "localhost"
+		sseServer.ServeHTTP(w, r)
+	})))
+	return mux
 }
 
 // --- Types ---
@@ -1597,21 +1584,11 @@ func main() {
 		server.WithBaseURL(baseURL),
 	)
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/health" {
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte("ok"))
-			return
-		}
-		// Bypass DNS rebinding check in mcp-go v0.56.0.
-		r.Host = "localhost"
-		sseServer.ServeHTTP(w, r)
-	})
-
-	finalHandler, err := requireAuth(os.Getenv("MCP_AUTH_TOKEN"), handler)
+	auth, err := mcpauth.Load(os.Getenv("MCP_CALLERS_DIR"))
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("auth config: %v", err)
 	}
+	finalHandler := newHandler(auth, sseServer)
 
 	port := defaultPort
 	if p := os.Getenv("PORT"); p != "" {

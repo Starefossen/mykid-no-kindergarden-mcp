@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/starefossen/mcpauth"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -248,7 +250,18 @@ func TestAuthMiddleware(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
-	handler := authMiddleware("secret-token", inner)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "read"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "read", "varden"), []byte("secret-token-secret-token-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := mcpauth.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := newHandler(auth, inner)
 
 	tests := []struct {
 		name   string
@@ -259,7 +272,8 @@ func TestAuthMiddleware(t *testing.T) {
 		{"health no auth", "/health", "", 200},
 		{"no auth", "/sse", "", 401},
 		{"bad token", "/sse", "Bearer wrong", 401},
-		{"valid token", "/sse", "Bearer secret-token", 200},
+		{"valid token", "/sse", "Bearer secret-token-secret-token-secret", 200},
+		{"query token", "/sse?token=secret-token-secret-token-secret", "", 401},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
