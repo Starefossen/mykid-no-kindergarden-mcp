@@ -55,7 +55,7 @@ LLM Agent → MCP Client → mykid (MCP/SSE) → mykid.no (HTML scraping)
 
 ## Authentication
 
-Bearer token authentication matching the other MCP servers. When `MCP_AUTH_TOKEN` is set, all requests except `/health` require `Authorization: Bearer <token>`.
+Per-caller bearer keys via [mcpauth](https://github.com/starefossen/mcpauth), matching the other MCP servers. Keys are files in `MCP_CALLERS_DIR` (Secret `mcp-callers`, one file per caller). All requests except `/health` require `Authorization: Bearer <key>`. Fail-closed: startup fails if the directory holds no key, so auth cannot be switched off.
 
 ## Configuration
 
@@ -65,7 +65,7 @@ Bearer token authentication matching the other MCP servers. When `MCP_AUTH_TOKEN
 | `MYKID_PASSWORD`       | Password for mykid.no login (required)            |
 | `MYKID_SESSION_COOKIE` | Existing session cookie to reuse (optional)       |
 | `MYKID_URL`            | Base URL override (default: `https://mykid.no`)   |
-| `MCP_AUTH_TOKEN`       | Bearer token for MCP auth (empty = auth disabled) |
+| `MCP_CALLERS_DIR`      | Directory of per-caller keys (required)           |
 | `BASE_URL`             | MCP SSE base URL                                  |
 | `NTFY_TOPIC`           | ntfy drift topic for login-failure alerts (opt.)  |
 | `DOCLING_URL`          | Docling PDF service (LAN hostname, via Kourier)   |
