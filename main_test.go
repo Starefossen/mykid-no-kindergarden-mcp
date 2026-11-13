@@ -413,28 +413,41 @@ func TestExtractText(t *testing.T) {
 func TestFormatNewsletterList(t *testing.T) {
 	newsletters := []Newsletter{
 		{ID: "1", Title: "First", Date: "01.01.2026"},
-		{ID: "2", Title: "Second", Date: ""},
+		{ID: "2", Title: "Semesterplan vår", Date: ""},
+		{ID: "3", Title: "Third", Date: "03.01.2026"},
 	}
-	out := formatNewsletterList(newsletters)
-	if !strings.Contains(out, "2 stk") {
-		t.Errorf("missing count: %q", out)
+	out := formatNewsletterList(newsletters, "", 20)
+	for _, want := range []string{"3 av 3", "1 | 01.01.2026 | First", "2 |  | Semesterplan vår"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q: %q", want, out)
+		}
 	}
-	if !strings.Contains(out, "[1] First") {
-		t.Errorf("missing first newsletter: %q", out)
+
+	out = formatNewsletterList(newsletters, "", 2)
+	if !strings.Contains(out, "2 av 3") || !strings.Contains(out, "1 flere") || strings.Contains(out, "Third") {
+		t.Errorf("limit not applied: %q", out)
 	}
-	if !strings.Contains(out, "01.01.2026") {
-		t.Errorf("missing date: %q", out)
-	}
-	if !strings.Contains(out, "[2] Second") {
-		t.Errorf("missing second newsletter: %q", out)
+
+	out = formatNewsletterList(newsletters, "SEMESTER", 1)
+	if !strings.Contains(out, "Semesterplan") || strings.Contains(out, "First") || strings.Contains(out, "flere") {
+		t.Errorf("query not applied before limit: %q", out)
 	}
 }
 
 func TestFormatNewsletterList_Empty(t *testing.T) {
-	out := formatNewsletterList(nil)
-	if !strings.Contains(out, "0 stk") {
-		t.Errorf("expected '0 stk' for empty list: %q", out)
+	out := formatNewsletterList(nil, "", 20)
+	if !strings.Contains(out, "0 av 0") {
+		t.Errorf("expected '0 av 0' for empty list: %q", out)
 	}
+}
+
+func TestNewsletterListSizeFixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/newsletter_list.html")
+	if err != nil {
+		t.Skip("fixture missing")
+	}
+	nls, _ := parseNewsletterListHTML(data)
+	t.Logf("all=%d default20=%d", len(formatNewsletterList(nls, "", 0)), len(formatNewsletterList(nls, "", 20)))
 }
 
 func TestNormalizeWhitespace(t *testing.T) {

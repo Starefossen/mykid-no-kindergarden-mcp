@@ -1011,14 +1011,31 @@ func parseNewsletterListHTML(data []byte) ([]Newsletter, error) {
 	return newsletters, nil
 }
 
-func formatNewsletterList(newsletters []Newsletter) string {
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Nyhetsbrev (%d stk):\n\n", len(newsletters)))
-	for _, nl := range newsletters {
-		sb.WriteString(fmt.Sprintf("• [%s] %s\n", nl.ID, nl.Title))
-		if nl.Date != "" {
-			sb.WriteString(fmt.Sprintf("  %s\n", nl.Date))
+const defaultNewsletterLimit = 20
+
+// formatNewsletterList expects the source order (newest first); query is a
+// case-insensitive title substring filter applied before the limit.
+func formatNewsletterList(newsletters []Newsletter, query string, limit int) string {
+	if q := strings.ToLower(strings.TrimSpace(query)); q != "" {
+		var matched []Newsletter
+		for _, nl := range newsletters {
+			if strings.Contains(strings.ToLower(nl.Title), q) {
+				matched = append(matched, nl)
+			}
 		}
+		newsletters = matched
+	}
+	total := len(newsletters)
+	if limit > 0 && total > limit {
+		newsletters = newsletters[:limit]
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Nyhetsbrev (%d av %d, id | dato | tittel):\n", len(newsletters), total))
+	for _, nl := range newsletters {
+		sb.WriteString(fmt.Sprintf("%s | %s | %s\n", nl.ID, nl.Date, nl.Title))
+	}
+	if n := total - len(newsletters); n > 0 {
+		sb.WriteString(fmt.Sprintf("%d flere – bruk query eller høyere limit\n", n))
 	}
 	return strings.TrimSpace(sb.String())
 }
@@ -1275,7 +1292,12 @@ func (s *MykidServer) handleNewsletters(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultText("Ingen nyhetsbrev funnet."), nil
 	}
 
-	return mcp.NewToolResultText(formatNewsletterList(newsletters)), nil
+	limit := defaultNewsletterLimit
+	if v, ok := req.GetArguments()["limit"].(float64); ok && v > 0 {
+		limit = int(v)
+	}
+	query, _ := getStringArg(req, "query")
+	return mcp.NewToolResultText(formatNewsletterList(newsletters, query, limit)), nil
 }
 
 func (s *MykidServer) handleNewsletter(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1547,7 +1569,13 @@ func main() {
 	), ms.handleDailySummary)
 
 	s.AddTool(mcp.NewTool("get_newsletters",
-		mcp.WithDescription("List nyhetsbrev fra barnehagen. Viser tittel, dato og ID for hvert nyhetsbrev. Bruk ID med get_newsletter for å lese innholdet."),
+		mcp.WithDescription("List nyhetsbrev fra barnehagen. Viser tittel, dato og ID for hvert nyhetsbrev. Nyeste først, maks limit (standard 20); query filtrerer på tittel (delstreng, uavhengig av store/små bokstaver) før limit. Bruk ID med get_newsletter for å lese innholdet."),
+		mcp.WithNumber("limit",
+			mcp.Description("Maks antall nyhetsbrev (standard: 20)."),
+		),
+		mcp.WithString("query",
+			mcp.Description("Kun nyhetsbrev der tittelen inneholder teksten."),
+		),
 	), ms.handleNewsletters)
 
 	s.AddTool(mcp.NewTool("get_newsletter",
