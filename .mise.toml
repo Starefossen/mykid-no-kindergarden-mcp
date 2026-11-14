@@ -21,7 +21,7 @@ run = """
   BUILD_TAG=$(date +%s)
   IMAGE="${REGISTRY_URL}/${APP_NAME}"
   ../../scripts/registry-login.sh
-  docker buildx build --platform linux/amd64,linux/arm64 -t ${IMAGE}:${BUILD_TAG} -t ${IMAGE}:latest --push .
+  docker buildx build --platform linux/amd64,linux/arm64 -t ${IMAGE}:${BUILD_TAG} --push .
   echo "${BUILD_TAG}" > .build-tag
   echo "Image pushed: ${IMAGE}:${BUILD_TAG}"
 """
