@@ -497,7 +497,11 @@ func (s *MykidServer) do(ctx context.Context, method, path string, form url.Valu
 			form.Set("_csrf_token", token)
 			body = strings.NewReader(form.Encode())
 		}
-		req, err := http.NewRequestWithContext(ctx, method, s.mykidURL+path, body)
+		target, err := resolveMykidURL(s.mykidURL, path)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, method, target, body)
 		if err != nil {
 			return nil, err
 		}
@@ -753,6 +757,28 @@ func parseNewsletterAttachments(data []byte) []Attachment {
 	walk(doc)
 
 	return attachments
+}
+
+// resolveMykidURL resolves ref (often a scraped href) against base and refuses
+// anything that leaves base's scheme and host, so "//evil.com" cannot turn a
+// fetch into SSRF. Redirects are already disabled on the client.
+func resolveMykidURL(base, ref string) (string, error) {
+	b, err := url.Parse(base)
+	if err != nil {
+		return "", fmt.Errorf("invalid mykid URL: %w", err)
+	}
+	r, err := url.Parse(ref)
+	if err != nil {
+		return "", fmt.Errorf("invalid path %q: %w", ref, err)
+	}
+	if !r.IsAbs() && r.Host == "" && !strings.HasPrefix(r.Path, "/") {
+		r.Path = "/" + r.Path
+	}
+	u := b.ResolveReference(r)
+	if u.Scheme != b.Scheme || u.Host != b.Host || u.User != nil {
+		return "", fmt.Errorf("refusing off-host mykid URL %q", ref)
+	}
+	return u.String(), nil
 }
 
 func (s *MykidServer) downloadPDF(ctx context.Context, path string) ([]byte, error) {
