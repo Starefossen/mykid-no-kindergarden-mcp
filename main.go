@@ -1571,11 +1571,12 @@ func formatNotifications(raw string) (string, bool) {
 				sb.WriteString("- Oppslagstavla: ingen uleste\n")
 			}
 		case "news":
-			var newsMap map[string]string
+			// MyKid sends numbers; json.Number also accepts the older quoted form.
+			var newsMap map[string]json.Number
 			newsOK := json.Unmarshal([]byte(val), &newsMap) == nil && newsMap != nil
 			total := 0
 			for _, v := range newsMap {
-				n, err := strconv.Atoi(v)
+				n, err := strconv.Atoi(v.String())
 				if err != nil {
 					newsOK = false
 				}

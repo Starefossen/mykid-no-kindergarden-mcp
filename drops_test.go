@@ -204,3 +204,18 @@ func TestFormatNotifications_NewsEmptyMapIsZero(t *testing.T) {
 		t.Errorf("news:{} not read as zero (ok=%v): %q", ok, text)
 	}
 }
+
+// Live MyKid (probed 2026-12-04) sends the per-source counts as JSON numbers, not strings.
+func TestFormatNotifications_NewsNumberValues(t *testing.T) {
+	text, ok := formatNotifications(`wall:0|news:{"a":1,"bb":0,"ccc":5}|notes:0`)
+	if !ok || !strings.Contains(text, "Nyhetsbrev: 6 uleste") {
+		t.Errorf("numeric news counts not read (ok=%v): %q", ok, text)
+	}
+	text, ok = formatNotifications(`wall:0|news:{"a":0,"bb":0}|notes:0`)
+	if !ok || !strings.Contains(text, "Nyhetsbrev: ingen uleste") {
+		t.Errorf("numeric zero news counts not read as zero (ok=%v): %q", ok, text)
+	}
+	if _, ok := formatNotifications(`wall:0|news:{"a":1.5}|notes:0`); ok {
+		t.Error("fractional news count accepted")
+	}
+}
