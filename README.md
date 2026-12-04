@@ -36,6 +36,10 @@ Read a specific newsletter by ID (use `get_newsletters` to find IDs).
 
 Get messages between parents and kindergarten.
 
+### `get_watch_items`
+
+For the model-free watcher on mediaserver3 (RFC-025, home-zlkp). Returns messages from the last 31 days and the wall notes as JSON `{items:[{key,source,action,line}]}`. `key` is stable per item (a hash, no content); `action` is true when a keyword rule (pickup, bring, closed, change, cancelled, ill, earlier or shorter day, any *frist, sign-up, payment, trips, parents' meeting; matched on whitespace-normalized text) says a parent must act; `line` is the short text to relay. Any MyKid failure, an empty messages page, message text without a known header, or a wall page that is neither notes nor a logged-in parent page is a tool error, never an empty list. Keys hash whitespace-normalized content; empty notes are skipped.
+
 ### `get_kindergarten_info`
 
 Get kindergarten contact information: name, address, department, manager, phone, and email.

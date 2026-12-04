@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/starefossen/mcpauth"
@@ -1606,6 +1608,155 @@ func formatNotifications(raw string) (string, bool) {
 	return strings.TrimSpace(sb.String()), ok
 }
 
+// --- Watch items (RFC-025, home-zlkp) ---
+
+// watchItem is one MyKid item for the model-free watcher on mediaserver3. The
+// watcher keeps the keys it has seen and passes on only new ones; the service
+// decides which items need a parent (Action) and the line to send.
+type watchItem struct {
+	Key    string `json:"key"`
+	Source string `json:"source"`
+	Action bool   `json:"action"`
+	Line   string `json:"line"`
+}
+
+const (
+	watchWindow  = 31 * 24 * time.Hour
+	watchLineMax = 160
+)
+
+// Words that mean a parent has to do something: pickup, bring, closed, changed, cancelled, ill,
+// earlier or shorter day, deadline, sign-up, payment, trip, parents' meeting.
+var actionRe = regexp.MustCompile(`(?i)(^|[^\pL])(hent(e|es|et|ing)?|ta med|husk(e)?|steng(t|te|er|es|ing)|planleggingsdag(en|er)?|endr(ing|inger|et|es|er)|avlys(t|es|ning)|\pL*syk(e|dom)?|tidligere|kortere dag|\pL*frist(en|er)?|påmelding(en|er)?|betal(e|es|t|ing|ingen)|(skogs|fjell|fjære|ski|svømme|bade|sykkel|aking|by)?tur(en|er|ene|dag|dagen)?|foreldremøte(t|r)?)([^\pL]|$)`)
+
+// classify returns whether text needs parent action and the one short line to relay.
+func classify(source, text string) (bool, string) {
+	body := normalizeWhitespace(text)
+	if r := []rune(body); len(r) > watchLineMax {
+		body = strings.TrimSpace(string(r[:watchLineMax-1])) + "…"
+	}
+	return actionRe.MatchString(normalizeWhitespace(text)), "Barnehagen (" + source + "): " + body
+}
+
+var safeIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+
+func shortHash(parts ...string) string {
+	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(h[:8])
+}
+
+// messageItems splits get_sms_conversation text into one item per header block from the last 31 days.
+// Text with no header at all is an error: the watcher must not read it as "nothing new".
+func messageItems(text string) ([]watchItem, error) {
+	filtered := filterRecentMessages(text, watchWindow)
+	if strings.HasPrefix(filtered, unknownFormatMark) {
+		return nil, fmt.Errorf("ukjent meldingsformat")
+	}
+	var items []watchItem
+	var header string
+	var body []string
+	flush := func() {
+		if header == "" {
+			return
+		}
+		b := strings.TrimSpace(strings.Join(body, "\n"))
+		if b == "" {
+			return
+		}
+		action, line := classify("melding", b)
+		items = append(items, watchItem{Key: "m:" + shortHash(normalizeWhitespace(header), normalizeWhitespace(b)), Source: "melding", Action: action, Line: line})
+	}
+	for _, l := range strings.Split(filtered, "\n") {
+		t := strings.TrimPrefix(strings.TrimSpace(l), unknownDateMark)
+		if msgDateRe.MatchString(t) {
+			flush()
+			header, body = t, nil
+			continue
+		}
+		body = append(body, l)
+	}
+	flush()
+	return items, nil
+}
+
+func postItems(posts []PostIt) []watchItem {
+	items := make([]watchItem, 0, len(posts))
+	for _, p := range posts {
+		content := normalizeWhitespace(p.Content)
+		if content == "" {
+			continue
+		}
+		id := p.ID
+		if !safeIDRe.MatchString(id) {
+			id = "h" + shortHash(id)
+		}
+		action, line := classify("oppslag", p.Content)
+		items = append(items, watchItem{Key: "p:" + id + ":" + shortHash(content), Source: "oppslag", Action: action, Line: line})
+	}
+	return items
+}
+
+// watchMessages turns the get_sms_conversation page into items. An empty page is an
+// error: the account has messages, so empty means MyKid answered something else.
+func watchMessages(data []byte) ([]watchItem, error) {
+	doc, err := html.Parse(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("kunne ikke tolke HTML: %v", err)
+	}
+	text := strings.TrimSpace(extractReadableText(doc))
+	if text == "" {
+		return nil, fmt.Errorf("tom meldingsside")
+	}
+	return messageItems(text)
+}
+
+// watchPosts turns the /foreldre page into items. No notes is valid only on a logged-in
+// parent page (it carries the _csrf_token meta); anything else is an unknown format.
+func watchPosts(data []byte) ([]watchItem, error) {
+	posts := parsePostIts(data)
+	if len(posts) == 0 && !bytes.Contains(data, []byte("_csrf_token")) {
+		return nil, fmt.Errorf("ukjent format på oppslagstavla")
+	}
+	return postItems(posts), nil
+}
+
+func (s *MykidServer) handleWatchItems(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	data, ok := s.getCachedResponse("messages")
+	if !ok {
+		var err error
+		if data, err = s.doPost("/_ajax/kommunikasjon/get_sms_conversation", nil); err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Kunne ikke hente meldinger: %v", err)), nil
+		}
+		s.setCacheResponse("messages", data, cacheMessages)
+	}
+	items, err := watchMessages(data)
+	if err != nil {
+		return mcp.NewToolResultError("Kunne ikke lese meldinger: " + err.Error()), nil
+	}
+
+	page, ok := s.getCachedResponse("posts")
+	if !ok {
+		if page, err = s.doGet("/foreldre"); err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Kunne ikke hente oppslagstavla: %v", err)), nil
+		}
+		s.setCacheResponse("posts", page, cachePosts)
+	}
+	posts, err := watchPosts(page)
+	if err != nil {
+		return mcp.NewToolResultError("Kunne ikke lese oppslagstavla: " + err.Error()), nil
+	}
+	items = append(items, posts...)
+	if items == nil {
+		items = []watchItem{}
+	}
+
+	out, err := json.Marshal(map[string]any{"items": items})
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	return mcp.NewToolResultText(string(out)), nil
+}
+
 // --- Main ---
 
 func main() {
@@ -1679,6 +1830,10 @@ func main() {
 	s.AddTool(mcp.NewTool("get_notifications",
 		mcp.WithDescription("Hent varsler: antall uleste innlegg på oppslagstavla, uleste nyhetsbrev, og påminnelser for i dag."),
 	), ms.handleNotifications)
+
+	s.AddTool(mcp.NewTool("get_watch_items",
+		mcp.WithDescription("For MyKid-vakta (skript, ikke samtale): meldinger fra de siste 31 dagene og lappene på oppslagstavla som JSON {items:[{key,source,action,line}]}. action=true betyr at en forelder må gjøre noe (henting, ta med, stengt, endring, avlyst, syk). Feiler i stedet for å svare tomt når MyKid ikke svarer."),
+	), ms.handleWatchItems)
 
 	baseURL := os.Getenv("BASE_URL")
 	if baseURL == "" {
