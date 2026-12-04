@@ -44,7 +44,7 @@ const (
 var (
 	oslo      *time.Location
 	timeRe    = regexp.MustCompile(`^(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s+(.+)$`)
-	msgDateRe = regexp.MustCompile(`^(SMS|Epost):\s+\w+\s+(\d{1,2})\.\s+(\w+)\s+(\d{4}),\s+(\d{2}:\d{2})`)
+	msgDateRe = regexp.MustCompile(`^(SMS|Epost):\s+\pL+\.?\s+(\d{1,2})\.\s+(\pL+)\.?\s+(\d{4}),\s+(\d{2}[:.]\d{2})`)
 )
 
 func init() {
@@ -611,11 +611,24 @@ func getAttr(n *html.Node, key string) string {
 // --- Message Filtering ---
 
 var norwegianMonths = map[string]time.Month{
-	"jan": time.January, "feb": time.February, "mars": time.March,
-	"apr": time.April, "mai": time.May, "jun": time.June,
-	"jul": time.July, "aug": time.August, "sep": time.September,
-	"okt": time.October, "nov": time.November, "des": time.December,
+	"jan": time.January, "januar": time.January, "january": time.January,
+	"feb": time.February, "februar": time.February, "february": time.February,
+	"mar": time.March, "mars": time.March, "march": time.March,
+	"apr": time.April, "april": time.April,
+	"mai": time.May, "may": time.May,
+	"jun": time.June, "juni": time.June, "june": time.June,
+	"jul": time.July, "juli": time.July, "july": time.July,
+	"aug": time.August, "august": time.August,
+	"sep": time.September, "sept": time.September, "september": time.September,
+	"okt": time.October, "oktober": time.October, "oct": time.October, "october": time.October,
+	"nov": time.November, "november": time.November,
+	"des": time.December, "desember": time.December, "dec": time.December, "december": time.December,
 }
+
+const (
+	unknownDateMark   = "[dato ukjent] "
+	unknownFormatMark = "[ukjent format] "
+)
 
 func filterRecentMessages(text string, maxAge time.Duration) string {
 	now := time.Now().In(oslo)
@@ -626,6 +639,7 @@ func filterRecentMessages(text string, maxAge time.Duration) string {
 	var currentMsg []string
 	var currentDate time.Time
 	include := false
+	matched := false
 
 	flush := func() {
 		if include && len(currentMsg) > 0 {
@@ -638,11 +652,16 @@ func filterRecentMessages(text string, maxAge time.Duration) string {
 		trimmed := strings.TrimSpace(line)
 		if m := msgDateRe.FindStringSubmatch(trimmed); m != nil {
 			flush()
+			matched = true
 
 			day, _ := strconv.Atoi(m[2])
 			month, ok := norwegianMonths[strings.ToLower(m[3])]
 			if !ok {
-				month = time.January
+				// Keep what we cannot date: dropping it would hide a message as "too old".
+				log.Printf("mykid: unknown month %q in message header, keeping message", m[3])
+				include = true
+				currentMsg = append(currentMsg, unknownDateMark+line)
+				continue
 			}
 			year, _ := strconv.Atoi(m[4])
 			currentDate = time.Date(year, month, day, 0, 0, 0, 0, oslo)
@@ -654,6 +673,13 @@ func filterRecentMessages(text string, maxAge time.Duration) string {
 	}
 	flush()
 
+	if !matched {
+		if t := strings.TrimSpace(text); t != "" {
+			// Never answer "no messages" on text we could not parse.
+			log.Printf("mykid: no message header matched in %d chars, returning text as is", len(t))
+			return unknownFormatMark + t
+		}
+	}
 	if len(result) == 0 {
 		return ""
 	}
@@ -1477,43 +1503,56 @@ func (s *MykidServer) handlePosts(ctx context.Context, req mcp.CallToolRequest) 
 	return mcp.NewToolResultText(fmt.Sprintf("Oppslagstavla (%d innlegg):\n\n%s", len(posts), formatPostIts(posts))), nil
 }
 
-func (s *MykidServer) handleNotifications(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	cacheKey := "notifications"
-	data, ok := s.getCachedResponse(cacheKey)
-	if !ok {
-		var sb strings.Builder
-
-		// Unseen wall posts
-		wallData, err := s.doPost("/_ajax/wall/get_unseen_count", nil)
-		if err == nil {
-			sb.WriteString(fmt.Sprintf("wall:%s", strings.TrimSpace(string(wallData))))
-		}
-
-		// Unseen newsletters
-		newsData, err := s.doPost("/_ajax/nyhetsbrev/get_unseen_news", nil)
-		if err == nil {
-			sb.WriteString(fmt.Sprintf("|news:%s", strings.TrimSpace(string(newsData))))
-		}
-
-		// Today's notes
-		noteData, err := s.doPost("/_ajax/kalender/get_today_note_parent", nil)
-		if err == nil {
-			sb.WriteString(fmt.Sprintf("|notes:%s", strings.TrimSpace(string(noteData))))
-		}
-
-		data = []byte(sb.String())
-		s.setCacheResponse(cacheKey, data, cacheNotifications)
-	}
-
-	return mcp.NewToolResultText(formatNotifications(string(data))), nil
+var notificationSources = []struct{ key, label, path string }{
+	{"wall", "oppslagstavla", "/_ajax/wall/get_unseen_count"},
+	{"news", "nyhetsbrev", "/_ajax/nyhetsbrev/get_unseen_news"},
+	{"notes", "påminnelser i dag", "/_ajax/kalender/get_today_note_parent"},
 }
 
-func formatNotifications(raw string) string {
+func (s *MykidServer) handleNotifications(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	cacheKey := "notifications"
+	if data, ok := s.getCachedResponse(cacheKey); ok {
+		text, _ := formatNotifications(string(data))
+		return mcp.NewToolResultText(text), nil
+	}
+
+	var parts, failed []string
+	for _, src := range notificationSources {
+		d, err := s.doPost(src.path, nil)
+		if err != nil {
+			log.Printf("notifications: %s: %v", src.key, err)
+			failed = append(failed, fmt.Sprintf("%s (%v)", src.label, err))
+			continue
+		}
+		parts = append(parts, src.key+":"+strings.TrimSpace(string(d)))
+	}
+	if len(parts) == 0 {
+		return mcp.NewToolResultError("Fikk ikke hentet varsler fra MyKid: " + strings.Join(failed, "; ")), nil
+	}
+
+	raw := strings.Join(parts, "|")
+	text, ok := formatNotifications(raw)
+	for _, f := range failed {
+		text += "\n- Fikk ikke hentet " + f + ". Antallet er ukjent, ikke null."
+	}
+	if ok && len(failed) == 0 {
+		s.setCacheResponse(cacheKey, []byte(raw), cacheNotifications)
+	}
+	return mcp.NewToolResultText(text), nil
+}
+
+// formatNotifications renders the raw counts. ok is false when a value could not be parsed;
+// that part says so instead of reporting zero.
+func formatNotifications(raw string) (string, bool) {
 	var sb strings.Builder
 	sb.WriteString("Varsler fra barnehagen:\n\n")
+	ok := true
+	unparsed := func(label string) {
+		ok = false
+		sb.WriteString(fmt.Sprintf("- %s: fikk ikke tolket svaret fra MyKid. Antallet er ukjent, ikke null.\n", label))
+	}
 
-	parts := strings.Split(raw, "|")
-	for _, part := range parts {
+	for _, part := range strings.Split(raw, "|") {
 		kv := strings.SplitN(part, ":", 2)
 		if len(kv) != 2 {
 			continue
@@ -1522,37 +1561,48 @@ func formatNotifications(raw string) string {
 
 		switch key {
 		case "wall":
-			n, _ := strconv.Atoi(val)
-			if n > 0 {
+			n, err := strconv.Atoi(val)
+			switch {
+			case err != nil:
+				unparsed("Oppslagstavla")
+			case n > 0:
 				sb.WriteString(fmt.Sprintf("- Oppslagstavla: %d uleste innlegg\n", n))
-			} else {
+			default:
 				sb.WriteString("- Oppslagstavla: ingen uleste\n")
 			}
 		case "news":
 			var newsMap map[string]string
-			if json.Unmarshal([]byte(val), &newsMap) == nil {
-				total := 0
-				for _, v := range newsMap {
-					n, _ := strconv.Atoi(v)
-					total += n
+			newsOK := json.Unmarshal([]byte(val), &newsMap) == nil && len(newsMap) > 0
+			total := 0
+			for _, v := range newsMap {
+				n, err := strconv.Atoi(v)
+				if err != nil {
+					newsOK = false
 				}
-				if total > 0 {
-					sb.WriteString(fmt.Sprintf("- Nyhetsbrev: %d uleste\n", total))
-				} else {
-					sb.WriteString("- Nyhetsbrev: ingen uleste\n")
-				}
+				total += n
+			}
+			switch {
+			case !newsOK:
+				unparsed("Nyhetsbrev")
+			case total > 0:
+				sb.WriteString(fmt.Sprintf("- Nyhetsbrev: %d uleste\n", total))
+			default:
+				sb.WriteString("- Nyhetsbrev: ingen uleste\n")
 			}
 		case "notes":
-			n, _ := strconv.Atoi(val)
-			if n > 0 {
+			n, err := strconv.Atoi(val)
+			switch {
+			case err != nil:
+				unparsed("Påminnelser i dag")
+			case n > 0:
 				sb.WriteString(fmt.Sprintf("- Påminnelser i dag: %d\n", n))
-			} else {
+			default:
 				sb.WriteString("- Påminnelser i dag: ingen\n")
 			}
 		}
 	}
 
-	return strings.TrimSpace(sb.String())
+	return strings.TrimSpace(sb.String()), ok
 }
 
 // --- Main ---
@@ -1613,7 +1663,7 @@ func main() {
 	), ms.handleNewsletter)
 
 	s.AddTool(mcp.NewTool("get_messages",
-		mcp.WithDescription("Hent meldinger (SMS/e-post) mellom foreldre og barnehage. Returnerer kun nylige meldinger (standard: siste 6 måneder). Bruk months-parameter for å justere."),
+		mcp.WithDescription("Hent meldinger (SMS/e-post) mellom foreldre og barnehage. Returnerer kun nylige meldinger (standard: siste 6 måneder). Bruk months-parameter for å justere. MyKid sender hele historikken i ett svar (ingen sider). Meldinger med ukjent dato tas med og merkes «[dato ukjent]»."),
 		mcp.WithString("months", mcp.Description("Antall måneder å hente meldinger for (standard: 6)")),
 	), ms.handleMessages)
 
@@ -1622,7 +1672,7 @@ func main() {
 	), ms.handleKindergartenInfo)
 
 	s.AddTool(mcp.NewTool("get_posts",
-		mcp.WithDescription("Hent innlegg fra oppslagstavla (Oppslagstavla/foreldre-siden). Viser gule lapper (post-it) med beskjeder fra barnehagen."),
+		mcp.WithDescription("Hent innlegg fra oppslagstavla (Oppslagstavla/foreldre-siden). Viser gule lapper (post-it) med beskjeder fra barnehagen. Leser bare lappene som står på forsiden nå (vanligvis de siste få); eldre lapper som er skjøvet bort, kommer ikke med."),
 	), ms.handlePosts)
 
 	s.AddTool(mcp.NewTool("get_notifications",

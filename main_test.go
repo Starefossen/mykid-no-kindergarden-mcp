@@ -14,7 +14,7 @@ import (
 func TestParseCalendarHTML(t *testing.T) {
 	data, err := os.ReadFile("testdata/calendar_week.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	days, err := parseCalendarHTML(data)
@@ -80,7 +80,7 @@ func TestParseCalendarHTML(t *testing.T) {
 func TestParseCalendarHTML_Format(t *testing.T) {
 	data, err := os.ReadFile("testdata/calendar_week.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	days, err := parseCalendarHTML(data)
@@ -112,7 +112,7 @@ func TestParseCalendarHTML_Format(t *testing.T) {
 func TestParseNewsletterListHTML(t *testing.T) {
 	data, err := os.ReadFile("testdata/newsletter_list.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	newsletters, err := parseNewsletterListHTML(data)
@@ -157,7 +157,7 @@ func TestParseNewsletterListHTML(t *testing.T) {
 func TestParseKindergartenHTML(t *testing.T) {
 	data, err := os.ReadFile("testdata/kindergarten.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	info, err := parseKindergartenHTML(data)
@@ -212,7 +212,7 @@ func TestParseKindergartenHTML(t *testing.T) {
 func TestParseKindergartenHTML_Format(t *testing.T) {
 	data, err := os.ReadFile("testdata/kindergarten.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	info, err := parseKindergartenHTML(data)
@@ -557,7 +557,7 @@ func TestFilterByGroup(t *testing.T) {
 func TestParseNewsletterAttachments(t *testing.T) {
 	data, err := os.ReadFile("testdata/newsletter_2004403.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	attachments := parseNewsletterAttachments(data)
@@ -609,7 +609,7 @@ func findDiv(n *html.Node, result **html.Node) {
 func TestParsePostIts(t *testing.T) {
 	data, err := os.ReadFile("testdata/posts.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	posts := parsePostIts(data)
@@ -669,7 +669,7 @@ func TestFormatPostIts(t *testing.T) {
 
 func TestFormatNotifications(t *testing.T) {
 	raw := `wall:3|news:{"local":"5","su":"2"}|notes:1`
-	result := formatNotifications(raw)
+	result, _ := formatNotifications(raw)
 	if !strings.Contains(result, "3 uleste innlegg") {
 		t.Errorf("missing wall count: %q", result)
 	}
@@ -683,7 +683,7 @@ func TestFormatNotifications(t *testing.T) {
 
 func TestFormatNotifications_AllZero(t *testing.T) {
 	raw := `wall:0|news:{"local":"0","su":"0"}|notes:0`
-	result := formatNotifications(raw)
+	result, _ := formatNotifications(raw)
 	if !strings.Contains(result, "ingen uleste") {
 		t.Errorf("expected 'ingen uleste' for zero wall: %q", result)
 	}
@@ -737,15 +737,15 @@ Viktig info februar 2026.`
 
 func TestFilterRecentMessages_Empty(t *testing.T) {
 	result := filterRecentMessages("No messages here", 365*24*time.Hour)
-	if result != "" {
-		t.Errorf("expected empty for text without message headers, got: %q", result)
+	if result != unknownFormatMark+"No messages here" {
+		t.Errorf("expected unparsed text kept and marked, got: %q", result)
 	}
 }
 
 func TestFilterRecentMessages_Fixture(t *testing.T) {
 	data, err := os.ReadFile("testdata/messages.html")
 	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
+		t.Skipf("fixture missing (testdata/ is gitignored PII; fetch with mise run test:fetch): %v", err)
 	}
 
 	doc, err := html.Parse(bytes.NewReader(data))
