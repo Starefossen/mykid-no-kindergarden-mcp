@@ -1572,7 +1572,7 @@ func formatNotifications(raw string) (string, bool) {
 			}
 		case "news":
 			var newsMap map[string]string
-			newsOK := json.Unmarshal([]byte(val), &newsMap) == nil && len(newsMap) > 0
+			newsOK := json.Unmarshal([]byte(val), &newsMap) == nil && newsMap != nil
 			total := 0
 			for _, v := range newsMap {
 				n, err := strconv.Atoi(v)

@@ -189,10 +189,18 @@ func TestFormatNotifications_BadSourceDoesNotTaintGood(t *testing.T) {
 }
 
 func TestFormatNotifications_NewsNullOrEmpty(t *testing.T) {
-	for _, v := range []string{"null", "{}"} {
+	for _, v := range []string{"null", "", "[]", "nope"} {
 		text, ok := formatNotifications("wall:0|news:" + v + "|notes:0")
 		if ok || strings.Contains(text, "Nyhetsbrev: ingen") {
 			t.Errorf("news:%s reported as none (ok=%v): %q", v, ok, text)
 		}
+	}
+}
+
+// MyKid's live "nothing unread" newsletter value is the empty per-source map.
+func TestFormatNotifications_NewsEmptyMapIsZero(t *testing.T) {
+	text, ok := formatNotifications(`wall:0|news:{}|notes:0`)
+	if !ok || !strings.Contains(text, "Nyhetsbrev: ingen uleste") {
+		t.Errorf("news:{} not read as zero (ok=%v): %q", ok, text)
 	}
 }
