@@ -38,13 +38,7 @@ run = """
   kubectl apply -f config/networkpolicy.yaml
   kubectl apply -f config/mykid-jwks.yaml
 
-  BUILD_TAG=$(cat .build-tag)
-  IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
-  sed "s|image:.*${APP_NAME}.*|image: ${IMAGE_REF}|g" config/knative-service.yaml | kubectl apply -n ${NAMESPACE} -f -
-  echo "Deployed ${APP_NAME} with image ${IMAGE_REF}"
-  kubectl wait --for=condition=Ready ksvc/${APP_NAME} -n ${NAMESPACE} --timeout=300s
-  kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}'
-  echo ""
+  ../../scripts/app-deploy.sh deploy ${APP_NAME} ${NAMESPACE}
 """
 
 [tasks.full-deploy]
@@ -56,13 +50,7 @@ run = """
   kubectl apply -f config/networkpolicy.yaml
   kubectl apply -f config/mykid-jwks.yaml
 
-  BUILD_TAG=$(cat .build-tag)
-  IMAGE_REF="${REGISTRY_URL}/${APP_NAME}:${BUILD_TAG}"
-  sed "s|image:.*${APP_NAME}.*|image: ${IMAGE_REF}|g" config/knative-service.yaml | kubectl apply -n ${NAMESPACE} -f -
-  echo "Deployed ${APP_NAME} with image ${IMAGE_REF}"
-  kubectl wait --for=condition=Ready ksvc/${APP_NAME} -n ${NAMESPACE} --timeout=300s
-  kubectl get ksvc ${APP_NAME} -n ${NAMESPACE} -o jsonpath='{.status.url}'
-  echo ""
+  ../../scripts/app-deploy.sh deploy ${APP_NAME} ${NAMESPACE}
 """
 
 [tasks.redeploy]
