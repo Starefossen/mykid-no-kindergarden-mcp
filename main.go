@@ -25,7 +25,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	"golang.org/x/net/html"
 
-	"github.com/starefossen/home/libs/docling"
+	"github.com/starefossen/mykid-no-kindergarden-mcp/internal/docling" //nolint:misspell // repo name
 )
 
 const (
