@@ -514,8 +514,10 @@ func TestFilterByGroup(t *testing.T) {
 		},
 	}
 
+	groups := splitGroups(" Blå, Gul ,")
+
 	// Filter for Blå: should remove GUL event, keep Blå + shared
-	blå := filterByGroup(days, "Blå")
+	blå := filterByGroup(days, "Blå", groups)
 	if len(blå[0].Events) != 3 {
 		t.Errorf("Blå filter day 0: got %d events, want 3", len(blå[0].Events))
 		for _, e := range blå[0].Events {
@@ -529,7 +531,7 @@ func TestFilterByGroup(t *testing.T) {
 	}
 
 	// Filter for Gul: should remove BLÅ event, keep Gul + shared
-	hip := filterByGroup(days, "Gul")
+	hip := filterByGroup(days, "Gul", groups)
 	if len(hip[0].Events) != 3 {
 		t.Errorf("Gul filter day 0: got %d events, want 3", len(hip[0].Events))
 		for _, e := range hip[0].Events {
@@ -543,7 +545,7 @@ func TestFilterByGroup(t *testing.T) {
 	}
 
 	// No filter: all events kept
-	noFilter := filterByGroup(days, "")
+	noFilter := filterByGroup(days, "", groups)
 	if len(noFilter[0].Events) != 4 {
 		t.Errorf("no filter day 0: got %d events, want 4", len(noFilter[0].Events))
 	}
@@ -551,6 +553,11 @@ func TestFilterByGroup(t *testing.T) {
 	// Day 1 has no group-specific events: should be unchanged for all filters
 	if len(blå[1].Events) != 2 {
 		t.Errorf("Blå filter day 1: got %d events, want 2", len(blå[1].Events))
+	}
+
+	// No MYKID_GROUPS: nothing to exclude
+	if got := filterByGroup(days, "Blå", nil); len(got[0].Events) != 4 {
+		t.Errorf("no groups day 0: got %d events, want 4", len(got[0].Events))
 	}
 }
 

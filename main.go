@@ -150,6 +150,7 @@ type MykidServer struct {
 	phone       string
 	password    string
 	childGroups map[string]string
+	groups      []string
 
 	mu            sync.Mutex
 	sessionCookie string
@@ -203,6 +204,7 @@ func NewMykidServer() (*MykidServer, error) {
 		phone:         phone,
 		password:      password,
 		childGroups:   childGroups,
+		groups:        splitGroups(os.Getenv("MYKID_GROUPS")),
 		sessionCookie: os.Getenv("MYKID_SESSION_COOKIE"),
 		ntfyTopic:     strings.TrimSpace(os.Getenv("NTFY_TOPIC")),
 		cache:         make(map[string]*responseCache),
@@ -946,16 +948,25 @@ func parseEvents(wrapper *html.Node) []CalendarEvent {
 	return events
 }
 
-// filterByGroup removes events belonging to other groups within the same department.
-// E.g., group="Blå" removes events with "GUL" in the title (but not shared events).
-func filterByGroup(days []CalendarDay, group string) []CalendarDay {
+func splitGroups(v string) []string {
+	var groups []string
+	for _, g := range strings.Split(v, ",") {
+		if g = strings.TrimSpace(g); g != "" {
+			groups = append(groups, strings.ToUpper(g))
+		}
+	}
+	return groups
+}
+
+// filterByGroup removes events belonging to the department's other groups (MYKID_GROUPS).
+// E.g., group="Blå" with groups BLÅ,GUL removes events with "GUL" in the title (but not shared events).
+func filterByGroup(days []CalendarDay, group string, groups []string) []CalendarDay {
 	if group == "" {
 		return days
 	}
 	groupUpper := strings.ToUpper(group)
-	knownGroups := []string{"BLÅ", "GUL"}
 	var others []string
-	for _, g := range knownGroups {
+	for _, g := range groups {
 		if g != groupUpper {
 			others = append(others, g)
 		}
@@ -1278,7 +1289,7 @@ func (s *MykidServer) handleWeekPlan(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultText("Ingen aktiviteter funnet for denne uken."), nil
 	}
 
-	days = filterByGroup(days, group)
+	days = filterByGroup(days, group, s.groups)
 
 	return mcp.NewToolResultText(formatCalendar(days)), nil
 }

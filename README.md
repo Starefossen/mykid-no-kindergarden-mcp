@@ -68,6 +68,8 @@ Per-caller bearer keys via [mcpauth](https://github.com/starefossen/mcpauth), ma
 | `MYKID_PHONE`          | Phone number for mykid.no login (required)        |
 | `MYKID_PASSWORD`       | Password for mykid.no login (required)            |
 | `MYKID_SESSION_COOKIE` | Existing session cookie to reuse (optional)       |
+| `KIDS_CONFIG`          | JSON `[{"name":"Emma","group":"Blå"}]`: child to group, for `child` (optional) |
+| `MYKID_GROUPS`         | Comma-separated groups in the department, e.g. `Blå,Gul`; week-plan events naming another group are hidden (optional) |
 | `MYKID_URL`            | Base URL override (default: `https://mykid.no`)   |
 | `MCP_CALLERS_DIR`      | Directory of per-caller keys (required)           |
 | `BASE_URL`             | MCP SSE base URL                                  |

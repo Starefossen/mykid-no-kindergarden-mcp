@@ -50,7 +50,9 @@ spec:
               key: drift_topic
               optional: true
         - name: KIDS_CONFIG
-          value: '[{"name":"Emma","group":"Blå"}]'
+          value: '<!-- FAMILY:KIDS_MYKID -->'
+        - name: MYKID_GROUPS
+          value: '<!-- FAMILY:MYKID_GROUPS -->'
         - name: DOCLING_URL
           value: "https://docling.docling.fn.flaatten.org"
         volumeMounts:
